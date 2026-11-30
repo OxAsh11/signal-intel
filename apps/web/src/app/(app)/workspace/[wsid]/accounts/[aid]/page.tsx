@@ -7,8 +7,18 @@ import { atLeast, getOrgContext } from '@/lib/org';
 import { createClient } from '@/lib/supabase/server';
 import type { PeopleData, PersonRow } from '../../people/types';
 import { FindPeople } from './find-people';
+import { loadAccountTags } from '@/app/actions/tags';
+import { AccountTags } from '../_table/account-tags';
 
-export const metadata: Metadata = { title: 'Account' };
+export async function generateMetadata({ params }: { params: Promise<{ wsid: string; aid: string }> }): Promise<Metadata> {
+  const { aid } = await params;
+  const supabase = await createClient();
+  if (!supabase) return { title: 'Account Info' };
+  const { data } = await supabase.from('account').select('entity:entity_id ( display_name )').eq('id', aid).maybeSingle();
+  const entity = Array.isArray(data?.entity) ? data?.entity[0] : data?.entity;
+  const name = (entity as { display_name?: string } | null)?.display_name ?? 'Account';
+  return { title: `${name} Info` };
+}
 
 type ClaimRow = {
   id: string;
@@ -151,6 +161,7 @@ export default async function AccountDetailPage({
   const domain = domains?.[0]?.value_normalised as string | undefined;
   const country = countryRows?.[0]?.raw_country as string | undefined;
   const firmographic = firmographicRows ?? null;
+  const accountTags = (await loadAccountTags(wsid)).filter((t) => t.account_id === aid).map((t) => ({ id: t.tag_id, name: t.tag_name, colour: '#6b7280' }));
 
   const timeline = [
     ...(stageEvents ?? []).map((e) => ({ id: `s${e.id}`, at: e.occurred_at as string, text: `Stage moved to ${e.to_stage}` })),
@@ -178,6 +189,11 @@ export default async function AccountDetailPage({
               {score ? <BandChip band={score.band as Band} /> : null}
               <StageBadge stage={account.stage as Stage} />
             </div>
+            {accountTags.length ? (
+              <div className="mt-2">
+                <AccountTags ws={wsid} entityId={entityId ?? ''} tags={accountTags} />
+              </div>
+            ) : null}
           </div>
         </div>
       </div>
